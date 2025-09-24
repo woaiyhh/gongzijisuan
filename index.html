@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>月工资计算器（含底薪）</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            padding: 20px;
+            background-color: #f4f4f9;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background-color: #fff;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .input-group {
+            margin-bottom: 25px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            background-color: #f9f9f9;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #555;
+        }
+        input[type="number"], textarea {
+            width: 95%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box; 
+            resize: vertical; 
+        }
+        textarea {
+            min-height: 80px;
+        }
+        button {
+            width: 100%;
+            padding: 15px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 18px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-top: 20px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        #result {
+            margin-top: 30px;
+            padding: 20px;
+            border: 2px solid #28a745;
+            border-radius: 6px;
+            background-color: #e2f0e3;
+            text-align: center;
+            font-size: 24px;
+            font-weight: bold;
+            color: #28a745;
+        }
+        .tip {
+            font-size: 12px;
+            color: #999;
+            margin-top: 5px;
+        }
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            margin-bottom: 15px;
+            padding: 15px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            background-color: #e6f7ff; /* 浅蓝色背景突出底薪部分 */
+        }
+        .checkbox-group input[type="checkbox"] {
+            margin-right: 10px;
+            width: 20px;
+            height: 20px;
+        }
+        .checkbox-group label {
+            margin-bottom: 0;
+            font-weight: bold;
+            color: #007bff;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>您的月工资计算器</h1>
+
+    <div class="input-group">
+        <label>底薪计算</label>
+        <div class="checkbox-group">
+            <input type="checkbox" id="isFullAttendance" checked>
+            <label for="isFullAttendance">本月是否出满全勤？</label>
+        </div>
+        <p class="tip">（如果**勾选**：底薪为 **2700** 元；如果**未勾选**：底薪为 **2500** 元）</p>
+    </div>
+
+    <div class="input-group">
+        <label for="salesProfit">第一类：销售毛利列表 (提成 15%)</label>
+        <textarea id="salesProfit" placeholder="请在这里输入所有销售毛利金额，用逗号、空格或换行分隔。例如：1000, 500, 2500"></textarea>
+        <p class="tip">系统将计算所有数字之和，然后乘以 0.15。</p>
+    </div>
+
+    <div class="input-group">
+        <label for="onlineOrders">第二类：线上平台接单数量 (每单 5 元)</label>
+        <input type="number" id="onlineOrders" value="0" min="0" placeholder="请输入本月接单总数">
+        <p class="tip">系统将计算您输入的总数，然后乘以 5。</p>
+    </div>
+
+    <div class="input-group">
+        <label for="recyclePhones">第三类：回收手机金额列表 (大于 300 的手机每台收入 50 元)</label>
+        <textarea id="recyclePhones" placeholder="请在这里输入所有回收手机的金额，用逗号、空格或换行分隔。例如：150, 350, 400, 200"></textarea>
+        <p class="tip">系统将统计所有金额大于 300 的数量，然后乘以 50。</p>
+    </div>
+
+    <button onclick="calculateWage()">计算本月总工资</button>
+
+    <div id="result">
+        等待计算...
+    </div>
+</div>
+
+<script>
+function calculateWage() {
+    let totalWage = 0;
+    
+    // --- 底薪计算 ---
+    const isFullAttendance = document.getElementById('isFullAttendance').checked;
+    const baseWage = isFullAttendance ? 2700 : 2500;
+    totalWage += baseWage;
+
+    // --- 第一类工资计算 (销售毛利总和 * 0.15) ---
+    const salesInput = document.getElementById('salesProfit').value;
+    // 使用正则表达式分割输入，支持逗号、空格或换行，并过滤掉空字符串
+    const salesArray = salesInput.split(/[\s,]+/).filter(Boolean);
+    let salesTotalProfit = 0;
+
+    for (const item of salesArray) {
+        const profit = parseFloat(item);
+        if (!isNaN(profit) && profit > 0) {
+            salesTotalProfit += profit;
+        }
+    }
+    const salesWage = salesTotalProfit * 0.15;
+    totalWage += salesWage;
+    
+    // --- 第二类工资计算 (接单数量 * 5) ---
+    const onlineOrdersCount = parseInt(document.getElementById('onlineOrders').value) || 0;
+    const onlineWage = onlineOrdersCount * 5;
+    totalWage += onlineWage;
+
+    // --- 第三类工资计算 (回收手机金额 > 300 的数量 * 50) ---
+    const recycleInput = document.getElementById('recyclePhones').value;
+    // 使用正则表达式分割输入，支持逗号、空格或换行，并过滤掉空字符串
+    const recycleArray = recycleInput.split(/[\s,]+/).filter(Boolean);
+    let highValuePhoneCount = 0;
+
+    for (const item of recycleArray) {
+        const amount = parseFloat(item);
+        // 判断是否是有效数字 并且 大于 300
+        if (!isNaN(amount) && amount > 300) {
+            highValuePhoneCount += 1;
+        }
+    }
+    const recycleWage = highValuePhoneCount * 50;
+    totalWage += recycleWage;
+
+    // --- 显示结果 ---
+    const resultElement = document.getElementById('result');
+    resultElement.innerHTML = `
+        总工资预估：¥${totalWage.toFixed(2)}
+        <br>
+        <span style="font-size: 16px; color: #555;">(底薪：¥${baseWage.toFixed(2)} + 提成/计件工资：¥${(salesWage + onlineWage + recycleWage).toFixed(2)})</span>
+    `;
+    
+    // （可选）如果想看更详细分解，可以修改 resultElement.innerHTML 的内容
+}
+</script>
+
+</body>
+</html>
