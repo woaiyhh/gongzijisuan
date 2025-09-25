@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>月工资计算器（含底薪）</title>
+    <title>月工资计算器（最终稳定版 V6）</title>
     <style>
         body {
             font-family: 'Arial', sans-serif;
@@ -11,7 +11,7 @@
             background-color: #f4f4f9;
         }
         .container {
-            max-width: 600px;
+            max-width: 800px;
             margin: 0 auto;
             background-color: #fff;
             padding: 30px;
@@ -30,6 +30,14 @@
             border-radius: 6px;
             background-color: #f9f9f9;
         }
+        .data-input-area {
+            display: flex;
+            justify-content: space-between;
+            gap: 20px;
+        }
+        .data-col {
+            flex: 1;
+        }
         label {
             display: block;
             margin-bottom: 8px;
@@ -37,15 +45,17 @@
             color: #555;
         }
         input[type="number"], textarea {
-            width: 95%;
+            width: 100%;
             padding: 10px;
             border: 1px solid #ccc;
             border-radius: 4px;
-            box-sizing: border-box; 
-            resize: vertical; 
+            box-sizing: border-box;
+            resize: vertical;
+            font-family: 'Consolas', 'Courier New', monospace; 
         }
-        textarea {
-            min-height: 80px;
+        textarea.data-list {
+            min-height: 200px;
+            font-size: 14px;
         }
         button {
             width: 100%;
@@ -85,7 +95,7 @@
             padding: 15px;
             border: 1px solid #ccc;
             border-radius: 6px;
-            background-color: #e6f7ff; /* 浅蓝色背景突出底薪部分 */
+            background-color: #e6f7ff;
         }
         .checkbox-group input[type="checkbox"] {
             margin-right: 10px;
@@ -97,13 +107,19 @@
             font-weight: bold;
             color: #007bff;
         }
+        #error-message {
+            color: #dc3545;
+            font-weight: bold;
+            margin-top: 15px;
+            text-align: center;
+        }
     </style>
 </head>
 <body>
 
 <div class="container">
-    <h1>您的月工资计算器</h1>
-
+    <h1>您的月工资计算器 (最终稳定版 V6)</h1>
+    
     <div class="input-group">
         <label>底薪计算</label>
         <div class="checkbox-group">
@@ -114,84 +130,172 @@
     </div>
 
     <div class="input-group">
-        <label for="salesProfit">第一类：销售毛利列表 (提成 15%)</label>
-        <textarea id="salesProfit" placeholder="请在这里输入所有销售毛利金额，用逗号、空格或换行分隔。例如：1000, 500, 2500"></textarea>
-        <p class="tip">系统将计算所有数字之和，然后乘以 0.15。</p>
+        <label>第一步：分别粘贴您的数据，**请确保在 Excel 中选中了完全相同的行范围！**</label>
+        <div class="data-input-area">
+            <div class="data-col">
+                <label for="profitList">毛利列表 (P列)</label>
+                <textarea id="profitList" class="data-list" placeholder="请将P列所有毛利按行粘贴在这里。"></textarea>
+            </div>
+            <div class="data-col">
+                <label for="remarkList">备注列表 (AC列)</label>
+                <textarea id="remarkList" class="data-list" placeholder="请将AC列所有备注按行粘贴在这里。"></textarea>
+            </div>
+        </div>
+        <p class="tip">**分类规则**：排除 **退款/退货** 交易。如果备注包含 **美团, 京东, 抖音** 等关键词，则记为线上订单 (¥5/单)；否则（包含负数毛利）全部计为线下提成 (15%)。</p>
     </div>
-
+    
     <div class="input-group">
-        <label for="onlineOrders">第二类：线上平台接单数量 (每单 5 元)</label>
-        <input type="number" id="onlineOrders" value="0" min="0" placeholder="请输入本月接单总数">
-        <p class="tip">系统将计算您输入的总数，然后乘以 5。</p>
-    </div>
-
-    <div class="input-group">
-        <label for="recyclePhones">第三类：回收手机金额列表 (大于 300 的手机每台收入 50 元)</label>
+        <label for="recyclePhones">第二步：回收手机金额列表 (大于 300 的手机每台收入 50 元)</label>
         <textarea id="recyclePhones" placeholder="请在这里输入所有回收手机的金额，用逗号、空格或换行分隔。例如：150, 350, 400, 200"></textarea>
-        <p class="tip">系统将统计所有金额大于 300 的数量，然后乘以 50。</p>
+        <p class="tip">统计金额大于 300 的数量，然后乘以 50。</p>
     </div>
 
     <button onclick="calculateWage()">计算本月总工资</button>
+    
+    <div id="error-message"></div>
 
     <div id="result">
         等待计算...
     </div>
+    
+    <div id="breakdown" style="margin-top: 20px; font-size: 14px; color: #666;"></div>
 </div>
 
 <script>
-function calculateWage() {
-    let totalWage = 0;
+// --------------------------------------------------------------------------------
+// 关键字识别区域
+// 线上平台关键字
+const ONLINE_KEYWORDS = ['美团', '京东', 'mt', 'jd', '饿了么', '抖音', '汇付', '小程序', '饿了', 'el', '天猫', '秒送', 'meituan', '高德', 'dy']; 
+// 排除关键字：用于过滤不计入任何工资的交易
+const EXCLUDE_KEYWORDS = ['退款', '退货', '退']; 
+// --------------------------------------------------------------------------------
+
+/**
+ * 统一处理输入框内容按行分割，保留所有行，包括空行，以确保数组长度一致。
+ */
+function splitAndClean(input) {
+    // 替换所有 Windows 换行符 (\r\n) 为 Unix 换行符 (\n)
+    const normalized = input.replace(/\r\n/g, '\n'); 
     
-    // --- 底薪计算 ---
+    // 按行分割，不进行过滤，保留所有行，并清理每行首尾空格
+    let lines = normalized
+        .split('\n')
+        .map(s => s.trim()); 
+        
+    return lines; 
+}
+
+function calculateWage() {
+    // 重置错误信息和结果显示
+    document.getElementById('error-message').innerHTML = '';
+    document.getElementById('result').innerHTML = '计算中...';
+    document.getElementById('breakdown').innerHTML = '';
+    
+    // --- 0. 初始化和底薪计算 ---
+    let totalWage = 0;
     const isFullAttendance = document.getElementById('isFullAttendance').checked;
     const baseWage = isFullAttendance ? 2700 : 2500;
     totalWage += baseWage;
+    
+    let offlineProfitTotal = 0; // 用于计算15%提成的总毛利 (包含负数)
+    let onlineOrderCount = 0;   // 线上订单计数
+    let salesWage = 0;          
 
-    // --- 第一类工资计算 (销售毛利总和 * 0.15) ---
-    const salesInput = document.getElementById('salesProfit').value;
-    // 使用正则表达式分割输入，支持逗号、空格或换行，并过滤掉空字符串
-    const salesArray = salesInput.split(/[\s,]+/).filter(Boolean);
-    let salesTotalProfit = 0;
+    // --- 1. 处理表格数据 (毛利和备注) ---
+    const profitLines = splitAndClean(document.getElementById('profitList').value); 
+    const remarkLines = splitAndClean(document.getElementById('remarkList').value); 
+    
+    // 检查行数是否一致
+    if (profitLines.length !== remarkLines.length) {
+        document.getElementById('error-message').innerHTML = `
+            <p><strong>严重错误：</strong>毛利列表 (${profitLines.length} 行) 和备注列表 (${remarkLines.length} 行) 行数不一致！</p>
+            <p>请确保您在 Excel 中**选中了完全相同的行范围**，并且粘贴到两个框中。</p>
+        `;
+        document.getElementById('result').innerHTML = '计算失败';
+        return; 
+    }
+    
+    const totalLines = profitLines.length;
+    
+    // 关键字预处理
+    const lowerCaseOnlineKeywords = ONLINE_KEYWORDS.map(k => k.toLowerCase());
+    const lowerCaseExcludeKeywords = EXCLUDE_KEYWORDS.map(k => k.toLowerCase());
 
-    for (const item of salesArray) {
-        const profit = parseFloat(item);
-        if (!isNaN(profit) && profit > 0) {
-            salesTotalProfit += profit;
+    for (let i = 0; i < totalLines; i++) {
+        const profit = parseFloat(profitLines[i]);
+        const remark = remarkLines[i].toLowerCase(); 
+        
+        // 1. 检查毛利是否有效。如果不是有效数字，跳过该行。
+        if (isNaN(profit)) {
+             continue;
+        }
+
+        // 2. 检查是否为排除交易 (退款/退货)
+        const isExcluded = lowerCaseExcludeKeywords.some(keyword => 
+            remark.includes(keyword)
+        );
+        
+        if (isExcluded) {
+            // 如果包含排除关键字，则跳过本行计算
+            continue; 
+        }
+
+        // 3. 检查是否为线上订单 (排除交易已经被过滤)
+        const isOnline = lowerCaseOnlineKeywords.some(keyword => 
+            remark.includes(keyword)
+        );
+
+        if (isOnline) {
+            // 线上订单：计件
+            onlineOrderCount += 1;
+        } else {
+            // 线下销售：备注为空或不含关键词，且不含排除关键字
+            // 根据用户要求，负数毛利也计入总数 (用于15%提成计算，即冲抵正数毛利)
+            offlineProfitTotal += profit;
         }
     }
-    const salesWage = salesTotalProfit * 0.15;
-    totalWage += salesWage;
     
-    // --- 第二类工资计算 (接单数量 * 5) ---
-    const onlineOrdersCount = parseInt(document.getElementById('onlineOrders').value) || 0;
-    const onlineWage = onlineOrdersCount * 5;
-    totalWage += onlineWage;
+    // 计算工资部分
+    const offlineWage = offlineProfitTotal * 0.15;
+    const onlineWage = onlineOrderCount * 5;
+    salesWage = offlineWage + onlineWage;
+    
+    totalWage += salesWage;
 
-    // --- 第三类工资计算 (回收手机金额 > 300 的数量 * 50) ---
+    // --- 2. 处理回收手机工资 ---
     const recycleInput = document.getElementById('recyclePhones').value;
-    // 使用正则表达式分割输入，支持逗号、空格或换行，并过滤掉空字符串
     const recycleArray = recycleInput.split(/[\s,]+/).filter(Boolean);
     let highValuePhoneCount = 0;
 
     for (const item of recycleArray) {
         const amount = parseFloat(item);
-        // 判断是否是有效数字 并且 大于 300
         if (!isNaN(amount) && amount > 300) {
             highValuePhoneCount += 1;
         }
     }
     const recycleWage = highValuePhoneCount * 50;
     totalWage += recycleWage;
-
-    // --- 显示结果 ---
-    const resultElement = document.getElementById('result');
-    resultElement.innerHTML = `
-        总工资预估：¥${totalWage.toFixed(2)}
-        <br>
-        <span style="font-size: 16px; color: #555;">(底薪：¥${baseWage.toFixed(2)} + 提成/计件工资：¥${(salesWage + onlineWage + recycleWage).toFixed(2)})</span>
-    `;
     
-    // （可选）如果想看更详细分解，可以修改 resultElement.innerHTML 的内容
+    // --- 3. 显示结果 ---
+    const resultElement = document.getElementById('result');
+    const breakdownElement = document.getElementById('breakdown');
+    
+    resultElement.innerHTML = `总工资预估：¥${totalWage.toFixed(2)}`;
+    
+    breakdownElement.innerHTML = `
+        <p><strong>计算分解:</strong></p>
+        <p><strong>底薪:</strong> ¥${baseWage.toFixed(2)} (${isFullAttendance ? '全勤' : '非全勤'})</p>
+        <hr style="border: 0; border-top: 1px dashed #ccc;">
+        <p><strong>销售与接单工资:</strong> ¥${salesWage.toFixed(2)}</p>
+        <p style="padding-left: 15px;">- 线下销售总毛利（包含负数）：¥${offlineProfitTotal.toFixed(2)}</p>
+        <p style="padding-left: 15px;">- 线下提成 (15%): <strong style="color: #28a745;">¥${offlineWage.toFixed(2)}</strong></p>
+        <p style="padding-left: 15px;">- 线上订单总数: ${onlineOrderCount} 单</p>
+        <p style="padding-left: 15px;">- 线上计件 (¥5/单): <strong style="color: #28a745;">¥${onlineWage.toFixed(2)}</strong></p>
+        <hr style="border: 0; border-top: 1px dashed #ccc;">
+        <p><strong>第三类工资（回收手机）:</strong></p>
+        <p style="padding-left: 15px;">- 合格回收手机数 (>300元): ${highValuePhoneCount} 台</p>
+        <p style="padding-left: 15px;">- 回收收入 (¥50/台): <strong style="color: #28a745;">¥${recycleWage.toFixed(2)}</strong></p>
+    `;
 }
 </script>
 
